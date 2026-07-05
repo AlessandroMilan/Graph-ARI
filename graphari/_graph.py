@@ -25,9 +25,9 @@ from graphari._data import (
 
 EXPECTED_NODE_COUNT = 2478
 EXISTS_ATTRIBUTE_NAME = "exists"
-MORTALITY_ATTRIBUTE_NAME = "mortality_rate"
+MORTALITY_ATTRIBUTE_NAME = "mortality_cases"
 STATIC_ATTRIBUTE_NAMES = ("population", "latitude", "longitude")
-MORTALITY_RATES_CSV = DATA_DIR / "mortality_rates.csv"
+MORTALITY_CASES_CSV = DATA_DIR / "mortality_cases.csv"
 
 
 def _load_nodes(edge_list_path: str | Path) -> tuple[list[tuple[str, dict]], list[str]]:
@@ -236,7 +236,7 @@ def build_graphs(
         weeks=weeks,
     )
     mortality_table = load_feature_table(
-        MORTALITY_RATES_CSV,
+        MORTALITY_CASES_CSV,
         start_week=start_week,
         end_week=end_week,
         weeks=weeks,
@@ -245,7 +245,7 @@ def build_graphs(
     feature_names = list(feature_tables.keys())
     week_index = feature_tables[feature_names[0]].index
     if not mortality_table.index.equals(week_index):
-        raise ValueError("mortality_rates.csv weeks are not aligned with feature tables.")
+        raise ValueError("mortality_cases.csv weeks are not aligned with feature tables.")
 
     reference_columns = feature_tables[feature_names[0]].columns
     if not mortality_table.columns.equals(reference_columns):

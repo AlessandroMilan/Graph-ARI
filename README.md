@@ -6,10 +6,10 @@ The package transforms bundled municipality-level weekly covariates and topology
 
 - nodes are municipalities (`CVEGEO`)
 - edges represent municipal adjacency with distance-based weight
-- node attributes combine dynamic exogenous variables, mortality rate, and static metadata
+- node attributes combine dynamic exogenous variables, mortality cases, and static metadata
 - municipality existence is dynamic over time (a municipality appears only on/after its `creation_week`)
 
-This README follows the complete workflow shown in `notebooks/visaulize.ipynb`.
+This README follows the complete workflow shown in `notebooks/visualize.ipynb`.
 
 ## Installation
 
@@ -33,7 +33,7 @@ Topology and metadata tables:
 
 - `edges.csv`: municipality identifiers, names, centroid coordinates, population, creation week
 - `adjacency_matrix.csv`: municipal adjacency matrix with distance-based edge weights
-- `mortality_rates.csv`: weekly mortality rate per municipality
+- `mortality_cases.csv`: weekly mortality cases per municipality
 - `Epidemiological_Weeks.csv`: epidemiological week helper table
 
 Default data span:
@@ -101,7 +101,7 @@ Expected structure:
 
 - `feature_names`: exogenous variables used for model-ready `X`
 - `exogenous_variables`: `feature_names + ["exists"]`
-- `endogenous_variables`: `["mortality_rate"]`
+- `endogenous_variables`: `["mortality_cases"]`
 - `static_attributes`: `["population", "latitude", "longitude"]`
 
 ### 4. Verify dynamic municipality creation
@@ -130,7 +130,7 @@ print(edge_attrs)
 Typical node attributes include:
 
 - climate variables (`2m_mean_temperature`, `total_precipitation`, etc.)
-- `mortality_rate`
+- `mortality_cases`
 - `population`, `latitude`, `longitude`
 - municipality identifiers and names (`cvegeo`, `state`, `municipality`, ...)
 - `exists=True`
@@ -236,7 +236,7 @@ for week, g in graphs.items():
     rows.append(
         {
             "week": week,
-            "mortality_rate": n["mortality_rate"],
+            "mortality_cases": n["mortality_cases"],
             "temperature": n["2m_mean_temperature"],
             "precipitation": n["total_precipitation"],
             "humidity": n["2m_relative_humidity"],
@@ -247,9 +247,9 @@ for week, g in graphs.items():
 df = pd.DataFrame(rows)
 
 fig, axes = plt.subplots(2, 1, figsize=(10, 7), sharex=True)
-axes[0].plot(df["week"], df["mortality_rate"], marker="o", color="crimson")
-axes[0].set_title(f"Mortality rate for municipality {stable_node}")
-axes[0].set_ylabel("Mortality rate")
+axes[0].plot(df["week"], df["mortality_cases"], marker="o", color="crimson")
+axes[0].set_title(f"Mortality cases for municipality {stable_node}")
+axes[0].set_ylabel("Mortality cases")
 
 axes[1].plot(df["week"], df["temperature"], marker="o", label="Temperature")
 axes[1].plot(df["week"], df["precipitation"], marker="o", label="Precipitation")
@@ -279,7 +279,7 @@ positions = {
     node: (ego.nodes[node]["longitude"], ego.nodes[node]["latitude"])
     for node in ego.nodes()
 }
-node_colors = [ego.nodes[node]["mortality_rate"] for node in ego.nodes()]
+node_colors = [ego.nodes[node]["mortality_cases"] for node in ego.nodes()]
 node_sizes = [max(80, ego.nodes[node]["population"] / 1000) for node in ego.nodes()]
 
 fig, ax = plt.subplots(figsize=(8, 6))
@@ -301,7 +301,7 @@ ax.set_xlabel("Longitude")
 ax.set_ylabel("Latitude")
 ax.set_aspect("equal", adjustable="datalim")
 cbar = plt.colorbar(nodes, ax=ax)
-cbar.set_label("Mortality rate")
+cbar.set_label("Mortality cases")
 
 plt.tight_layout()
 ```
@@ -317,4 +317,4 @@ plt.tight_layout()
 
 For the full executable walkthrough, open:
 
-- `notebooks/visaulize.ipynb`
+- `notebooks/visualize.ipynb`

@@ -36,6 +36,7 @@ _NON_FEATURE_TABLES = {
     DEFAULT_EDGES_CSV.name,
     DEFAULT_ADJACENCY_MATRIX_CSV.name,
     "adjacency_centroid_distance_matrix.csv",
+    "mortality_cases.csv",
 }
 
 
