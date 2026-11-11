@@ -14,7 +14,7 @@ This README follows the complete workflow shown in `notebooks/visualize.ipynb`.
 ## Installation
 
 ```bash
-pip install graphari==2.0.0
+pip install graphari==1.0.0
 ```
 
 Requires Python 3.10+. To install from a local checkout, run `pip install .`.
@@ -36,7 +36,7 @@ Topology and metadata tables:
 - `mortality_cases.csv`: weekly mortality cases per municipality
 - `Epidemiological_Weeks.csv`: epidemiological week helper table
 
-Version 2.0.0 extends the default loading and graph-building range to include 2025.
+Version 1.0.0 includes weekly data through 2025.
 To reproduce the previous range, pass `end_week="2024/52"` explicitly.
 The supplied mortality table also revises historical values; the earlier climate
 values are unchanged.
