@@ -215,7 +215,7 @@ def build_graphs(
     Build one municipal weighted graph per epidemiological week.
 
     By default this builds all bundled weeks from ``2003/01`` through
-    ``2024/52`` using all bundled weekly municipality feature tables in
+    ``2025/53`` using all bundled weekly municipality feature tables in
     ``graphari/data`` plus topology from ``edges.csv`` and
     ``adjacency_matrix.csv``.
     """

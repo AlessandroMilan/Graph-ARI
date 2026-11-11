@@ -1,10 +1,10 @@
 [build-system]
-requires = ["setuptools>=68", "wheel"]
+requires = ["setuptools>=77.0.3", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "graphari"
-version = "1.1.0"
+version = "2.0.0"
 description = "Weekly municipal NetworkX graphs for geostatistical analysis in Mexico"
 readme = "README.md"
 license = "GPL-3.0-or-later"

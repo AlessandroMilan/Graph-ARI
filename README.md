@@ -14,10 +14,10 @@ This README follows the complete workflow shown in `notebooks/visualize.ipynb`.
 ## Installation
 
 ```bash
-pip install .
+pip install graphari==2.0.0
 ```
 
-Requires Python 3.10+.
+Requires Python 3.10+. To install from a local checkout, run `pip install .`.
 
 ## What Is Bundled
 
@@ -36,11 +36,16 @@ Topology and metadata tables:
 - `mortality_cases.csv`: weekly mortality cases per municipality
 - `Epidemiological_Weeks.csv`: epidemiological week helper table
 
+Version 2.0.0 extends the default loading and graph-building range to include 2025.
+To reproduce the previous range, pass `end_week="2024/52"` explicitly.
+The supplied mortality table also revises historical values; the earlier climate
+values are unchanged.
+
 Default data span:
 
-- weeks: `2003/01` through `2024/52`
+- weeks: `2003/01` through `2025/53`
 - municipalities: 2,478
-- weekly snapshots: 1,148
+- weekly snapshots: 1,201 (including all 53 bundled weeks from 2025)
 
 ## Public API
 
@@ -71,9 +76,9 @@ print(len(weeks), weeks[:5], weeks[-5:])
 ### 2. Build one weekly graph and a time window of graphs
 
 ```python
-focus_week = "2024/34"
+focus_week = "2025/53"
 window_start = "2024/01"
-window_end = "2024/52"
+window_end = "2025/53"
 
 G = ga.build_graph(week=focus_week)
 graphs_window = ga.build_graphs(start_week=window_start, end_week=window_end)
@@ -156,7 +161,7 @@ print("first nodes:", node_order[:5])
 ### 7. Load raw weekly tables directly (pandas workflow)
 
 ```python
-tables = ga.load_feature_tables(start_week="2024/01", end_week="2024/52")
+tables = ga.load_feature_tables(start_week="2024/01", end_week="2025/53")
 
 print(list(tables.keys()))
 temperature = tables["2m_mean_temperature"]
@@ -164,13 +169,13 @@ print(temperature.shape)
 print(temperature.iloc[:3, :3])
 ```
 
-This is useful when you want table-based preprocessing before graph construction.
+The 2024–2025 window contains 105 weekly snapshots. This is useful when you want table-based preprocessing before graph construction.
 
 ### 8. Build graphs with a custom feature subset
 
 ```python
 subset_graph = ga.build_graph(
-    week="2024/34",
+    week="2025/53",
     feature_files=["2m_mean_temperature", "total_precipitation"],
 )
 
@@ -193,7 +198,7 @@ import pandas as pd
 import graphari as ga
 
 focus_node = "24059"
-graphs = ga.build_graphs(start_week="2024/01", end_week="2024/52")
+graphs = ga.build_graphs(start_week="2024/01", end_week="2025/53")
 
 node_counts = pd.DataFrame(
     {
@@ -226,7 +231,7 @@ import pandas as pd
 import graphari as ga
 
 stable_node = "24028"
-graphs = ga.build_graphs(start_week="2024/01", end_week="2024/52")
+graphs = ga.build_graphs(start_week="2024/01", end_week="2025/53")
 
 rows = []
 for week, g in graphs.items():
@@ -271,7 +276,7 @@ import matplotlib.pyplot as plt
 import networkx as nx
 import graphari as ga
 
-G = ga.build_graph(week="2024/34")
+G = ga.build_graph(week="2025/53")
 center_node = "24028"
 ego = nx.ego_graph(G, center_node, radius=1)
 
@@ -296,7 +301,7 @@ nodes = nx.draw_networkx_nodes(
 )
 nx.draw_networkx_labels(ego, positions, font_size=9, ax=ax)
 
-ax.set_title(f"Ego network around municipality {center_node} in 2024/34")
+ax.set_title(f"Ego network around municipality {center_node} in 2025/53")
 ax.set_xlabel("Longitude")
 ax.set_ylabel("Latitude")
 ax.set_aspect("equal", adjustable="datalim")
@@ -318,3 +323,42 @@ plt.tight_layout()
 For the full executable walkthrough, open:
 
 - `notebooks/visualize.ipynb`
+
+## Publishing version 2.0.0
+
+From the repository root, activate a virtual environment and install the release tools:
+
+```bash
+source .venv/bin/activate
+python -m pip install --upgrade build twine
+python -m unittest discover -s tests -v
+python -m build
+python -m twine check dist/graphari-2.0.0-py3-none-any.whl dist/graphari-2.0.0.tar.gz
+```
+
+Build creates both a source distribution and a wheel containing the bundled data.
+Use the explicit filenames below so older releases in `dist/` are not uploaded.
+
+Optionally upload to TestPyPI first (it uses a separate account and API token):
+
+```bash
+python -m twine upload --repository testpypi --username __token__ dist/graphari-2.0.0-py3-none-any.whl dist/graphari-2.0.0.tar.gz
+```
+
+To publish to PyPI, create an API token scoped to the `graphari` project in your
+[PyPI account settings](https://pypi.org/manage/account/#api-tokens). Run:
+
+```bash
+python -m twine upload --username __token__ dist/graphari-2.0.0-py3-none-any.whl dist/graphari-2.0.0.tar.gz
+```
+
+Paste the API token when Twine prompts for the password. After publication,
+verify from a fresh virtual environment outside this checkout:
+
+```bash
+python -m pip install --no-cache-dir graphari==2.0.0
+python -c "import graphari as ga; from importlib.metadata import version; assert ga.__version__ == version('graphari') == '2.0.0'; assert ga.available_epiweeks()[-1] == '2025/53'; print(ga.__version__)"
+```
+
+See the official [Python packaging guide](https://packaging.python.org/en/latest/tutorials/packaging-projects/)
+for the build and upload workflow.
