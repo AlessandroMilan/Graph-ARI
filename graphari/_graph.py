@@ -1,7 +1,7 @@
 """
 graphari._graph
 ===============
-Weekly NetworkX graph construction for geostatistical analysis.
+Weekly graph construction for geostatistical analysis on GPU or CPU.
 """
 
 from __future__ import annotations
@@ -9,9 +9,10 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Iterable
 
-import networkx as nx
 import numpy as np
 import pandas as pd
+
+from graphari._backend import Graph, resolve_backend
 
 from graphari._data import (
     DATA_DIR,
@@ -20,6 +21,8 @@ from graphari._data import (
     load_feature_table,
     load_feature_tables,
     normalize_cvegeo,
+    _align_columns,
+    _read_municipality_csv,
     normalize_epiweek,
 )
 
@@ -123,7 +126,7 @@ def _load_weighted_edges(
     if not csv_path.exists():
         raise FileNotFoundError(f"Adjacency matrix file not found: {csv_path}")
 
-    matrix = pd.read_csv(csv_path, index_col=0)
+    matrix = _read_municipality_csv(csv_path)
     matrix.index = pd.Index([normalize_cvegeo(v) for v in matrix.index], name="CVEGEO")
     matrix.columns = [normalize_cvegeo(v) for v in matrix.columns]
     matrix = matrix.apply(pd.to_numeric, errors="coerce")
@@ -131,7 +134,7 @@ def _load_weighted_edges(
     expected = set(node_order)
     row_set = set(matrix.index)
     col_set = set(matrix.columns)
-    if row_set != expected or col_set != expected:
+    if not matrix.index.is_unique or row_set != expected or col_set != expected:
         raise ValueError(
             "Adjacency matrix nodes do not match edge list nodes. "
             f"rows={len(row_set)} cols={len(col_set)} expected={len(expected)}"
@@ -140,20 +143,13 @@ def _load_weighted_edges(
     matrix = matrix.loc[node_order, node_order]
     matrix_values = matrix.to_numpy(dtype=float)
 
-    edges: list[tuple[str, str, float]] = []
-    n = len(node_order)
-    for i in range(n):
-        u = node_order[i]
-        for j in range(i + 1, n):
-            value = float(matrix_values[i, j])
-            if not np.isnan(value) and value > 0.0:
-                v = node_order[j]
-                edges.append((u, v, value))
-    return edges
+    rows, cols = np.nonzero(np.triu(matrix_values > 0.0, k=1))
+    return [(node_order[i], node_order[j], float(matrix_values[i, j]))
+            for i, j in zip(rows, cols)]
 
 
 def _series_value(values, cvegeo: str) -> float:
-    return float(values[cvegeo]) if cvegeo in values.index else 0.0
+    return float(values[cvegeo])
 
 
 def _build_week_graph(
@@ -163,27 +159,26 @@ def _build_week_graph(
     nodes: list[tuple[str, dict]],
     edges: list[tuple[str, str, float]],
     feature_names: list[str],
-) -> nx.Graph:
-    G = nx.Graph()
+    backend: str,
+) -> Graph:
     exogenous_feature_names = [*feature_names, EXISTS_ATTRIBUTE_NAME]
     endogenous_feature_names = [MORTALITY_ATTRIBUTE_NAME]
     existing_nodes: set[str] = set()
 
-    G.graph.update(
-        {
-            "feature_names": feature_names,
-            "epidemiological_week": week,
-            "exogenous_variables": exogenous_feature_names,
-            "endogenous_variables": endogenous_feature_names,
-            "static_attributes": list(STATIC_ATTRIBUTE_NAMES),
-            "node_attributes": [
-                *exogenous_feature_names,
-                *endogenous_feature_names,
-                *STATIC_ATTRIBUTE_NAMES,
-            ],
-        }
-    )
+    metadata = {
+        "feature_names": feature_names,
+        "epidemiological_week": week,
+        "exogenous_variables": exogenous_feature_names,
+        "endogenous_variables": endogenous_feature_names,
+        "static_attributes": list(STATIC_ATTRIBUTE_NAMES),
+        "node_attributes": [
+            *exogenous_feature_names,
+            *endogenous_feature_names,
+            *STATIC_ATTRIBUTE_NAMES,
+        ],
+    }
 
+    active_nodes = []
     for cvegeo, base_attrs in nodes:
         attrs = dict(base_attrs)
         creation_week = attrs.pop("creation_week")
@@ -194,15 +189,15 @@ def _build_week_graph(
             attrs[feature_name] = feature_value
         attrs[EXISTS_ATTRIBUTE_NAME] = True
         attrs[MORTALITY_ATTRIBUTE_NAME] = _series_value(mortality_values, cvegeo)
-        G.add_node(cvegeo, **attrs)
+        active_nodes.append((cvegeo, attrs))
         existing_nodes.add(cvegeo)
 
-    G.add_edges_from(
-        (u, v, {"weight": w})
+    active_edges = [
+        (u, v, w)
         for u, v, w in edges
         if u in existing_nodes and v in existing_nodes
-    )
-    return G
+    ]
+    return Graph(active_nodes, active_edges, metadata, backend=backend)
 
 
 def build_graphs(
@@ -210,7 +205,9 @@ def build_graphs(
     start_week: str | int | None = None,
     end_week: str | int | None = None,
     weeks: Iterable[str | int] | None = None,
-) -> dict[str, nx.Graph]:
+    *,
+    backend: str = "auto",
+) -> dict[str, Graph]:
     """
     Build one municipal weighted graph per epidemiological week.
 
@@ -218,7 +215,12 @@ def build_graphs(
     ``2025/53`` using all bundled weekly municipality feature tables in
     ``graphari/data`` plus topology from ``edges.csv`` and
     ``adjacency_matrix.csv``.
+
+    ``backend='auto'`` prefers native cuGraph when CUDA initialization succeeds.
+    Use ``'cugraph'`` to require GPU execution or ``'networkx'`` to force CPU.
     """
+    selected_backend = resolve_backend(backend)
+    weeks = list(weeks) if weeks is not None else None
     edge_list_path = Path(DEFAULT_EDGES_CSV)
     adjacency_matrix_path = Path(DEFAULT_ADJACENCY_MATRIX_CSV)
 
@@ -247,13 +249,15 @@ def build_graphs(
     if not mortality_table.index.equals(week_index):
         raise ValueError("mortality_cases.csv weeks are not aligned with feature tables.")
 
-    reference_columns = feature_tables[feature_names[0]].columns
-    if not mortality_table.columns.equals(reference_columns):
-        mortality_table = mortality_table.reindex(columns=reference_columns, fill_value=0.0)
+    feature_tables = {
+        name: _align_columns(table, node_order, name)
+        for name, table in feature_tables.items()
+    }
+    mortality_table = _align_columns(mortality_table, node_order, str(MORTALITY_CASES_CSV))
 
     edges = _load_weighted_edges(adjacency_matrix_path, node_order)
 
-    graphs: dict[str, nx.Graph] = {}
+    graphs: dict[str, Graph] = {}
     for week in week_index:
         feature_rows = {name: df.loc[week] for name, df in feature_tables.items()}
         mortality_values = mortality_table.loc[week]
@@ -264,6 +268,7 @@ def build_graphs(
             nodes=nodes,
             edges=edges,
             feature_names=feature_names,
+            backend=selected_backend,
         )
     return graphs
 
@@ -271,9 +276,11 @@ def build_graphs(
 def build_graph(
     feature_files: Iterable[str | Path] | None = None,
     week: str | int | None = None,
-) -> nx.Graph | dict[str, nx.Graph]:
+    *,
+    backend: str = "auto",
+) -> Graph:
     """
-    Build weekly graphs, or a single graph when ``week`` is provided.
+    Build one weekly graph. See ``build_graphs`` for backend selection.
     """
 
     if week is not None:
@@ -281,24 +288,25 @@ def build_graph(
         return build_graphs(
             feature_files=feature_files,
             weeks=[normalized_week],
+            backend=backend,
         )[normalized_week]
-    
+
     raise ValueError("week must be provided to build a single graph.")
 
 
-def get_node_feature_matrix(G: nx.Graph) -> tuple[np.ndarray, list[str]]:
+def get_node_feature_matrix(G: Graph) -> tuple[np.ndarray, list[str]]:
     """Return ``(X, node_order)`` where ``X`` has shape ``(n_nodes, n_features)``."""
     node_order = list(G.nodes())
     feature_names = G.graph.get("feature_names", [])
-    X = np.stack(
+    X = np.array(
         [[G.nodes[n].get(feature, 0.0) for feature in feature_names] for n in node_order],
-        axis=0,
-    )
+        dtype=float,
+    ).reshape(len(node_order), len(feature_names))
     return X, node_order
 
 
 def get_edge_index(
-    G: nx.Graph,
+    G: Graph,
     node_order: list[str] | None = None,
 ) -> np.ndarray:
     """
@@ -308,6 +316,8 @@ def get_edge_index(
     """
     if node_order is None:
         node_order = list(G.nodes())
+    if len(node_order) != len(set(node_order)) or set(node_order) != set(G.nodes()):
+        raise ValueError("node_order must contain every graph node exactly once.")
     node_to_idx = {n: i for i, n in enumerate(node_order)}
     src, dst = [], []
     for u, v in G.edges():

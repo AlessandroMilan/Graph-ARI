@@ -46,7 +46,7 @@ class BundledDataTests(unittest.TestCase):
         self.assertTrue(self.mortality.columns.equals(reference.columns))
 
     def test_graph_default_end_includes_week_53_and_csv_values(self):
-        graphs = ga.build_graphs(start_week="2025/52")
+        graphs = ga.build_graphs(start_week="2025/52", backend="networkx")
         self.assertEqual(list(graphs), ["2025/52", "2025/53"])
         graph = graphs["2025/53"]
         self.assertEqual(graph.graph["epidemiological_week"], "2025/53")
@@ -65,7 +65,7 @@ class BundledDataTests(unittest.TestCase):
         self.assertEqual(edge_index.shape, (2, 2 * graph.number_of_edges()))
 
     def test_municipality_creation_still_uses_the_historical_boundary(self):
-        graphs = ga.build_graphs(weeks=["2024/29", "2024/30"])
+        graphs = ga.build_graphs(weeks=["2024/29", "2024/30"], backend="networkx")
         self.assertNotIn("24059", graphs["2024/29"])
         self.assertIn("24059", graphs["2024/30"])
 

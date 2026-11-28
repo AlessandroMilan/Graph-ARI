@@ -1,0 +1,13 @@
+include notebooks/visualize.ipynb
+include scripts/validate_notebook.py
+include notebooks/train_*_state_h12.ipynb
+include scripts/validate_training.py
+include requirements-training-cu129.txt
+include notebooks/reproduce_results.ipynb
+include scripts/validate_results.py
+recursive-include forecasts *.csv *.md
+recursive-include docs *.md
+include notebooks/README.md
+include scripts/README.md
+include graphari/data/README.md
+recursive-include tests *.py

@@ -6,6 +6,7 @@ Helpers for loading bundled weekly municipality geostatistical tables.
 
 from __future__ import annotations
 
+import csv
 import re
 from pathlib import Path
 from typing import Iterable
@@ -64,8 +65,8 @@ def normalize_cvegeo(value: object) -> str:
     text = str(value).strip()
     if text.endswith(".0"):
         text = text[:-2]
-    if not text:
-        raise ValueError("CVEGEO values cannot be empty.")
+    if not re.fullmatch(r"[0-9]{1,5}", text):
+        raise ValueError(f"Invalid CVEGEO municipality identifier: {value!r}")
     return text.zfill(5)
 
 
@@ -75,13 +76,39 @@ def _normalize_index(df: pd.DataFrame) -> pd.DataFrame:
         [normalize_epiweek(week) for week in df.index],
         name=df.index.name or "Date",
     )
+    if not df.index.is_unique:
+        raise ValueError("Duplicate normalized epidemiological weeks in table.")
     return df
 
 
 def _normalize_columns(df: pd.DataFrame) -> pd.DataFrame:
     df = df.copy()
     df.columns = [normalize_cvegeo(column) for column in df.columns]
+    if not df.columns.is_unique:
+        raise ValueError("Duplicate normalized municipality columns in table.")
     return df
+
+
+def _read_municipality_csv(path: str | Path) -> pd.DataFrame:
+    """Validate the raw header before pandas can rename duplicate columns."""
+    with Path(path).open(newline="", encoding="utf-8-sig") as stream:
+        header = next(csv.reader(stream))
+    codes = [normalize_cvegeo(column) for column in header[1:]]
+    if len(codes) != len(set(codes)):
+        raise ValueError(f"Duplicate normalized municipality columns in {path}.")
+    return _normalize_columns(pd.read_csv(path, index_col=0))
+
+
+def _align_columns(df: pd.DataFrame, reference, context: str) -> pd.DataFrame:
+    expected, actual = set(reference), set(df.columns)
+    if not df.columns.is_unique:
+        raise ValueError(f"Duplicate municipality columns in {context}.")
+    if actual != expected:
+        raise ValueError(
+            f"Municipality columns do not match in {context}: "
+            f"missing={sorted(expected - actual)}, unexpected={sorted(actual - expected)}"
+        )
+    return df.loc[:, list(reference)]
 
 
 def _select_weeks(
@@ -96,6 +123,8 @@ def _select_weeks(
 
     if weeks is not None:
         requested = [normalize_epiweek(week) for week in weeks]
+        if not requested or len(requested) != len(set(requested)):
+            raise ValueError("weeks must contain distinct epidemiological weeks and cannot be empty.")
         missing = [week for week in requested if week not in df.index]
         if missing:
             raise ValueError(
@@ -130,16 +159,15 @@ def _load_weekly_municipality_table(
     if not csv_path.exists():
         raise FileNotFoundError(f"Data file not found: {csv_path}")
 
-    df = pd.read_csv(csv_path, index_col=0, dtype=str)
+    df = _read_municipality_csv(csv_path)
     df = _normalize_index(df)
-    df = _normalize_columns(df)
-    df = df.apply(pd.to_numeric, errors="coerce").fillna(0.0)
-    return _select_weeks(
+    df = _select_weeks(
         df,
         start_week=start_week,
         end_week=end_week,
         weeks=weeks,
     )
+    return df.apply(pd.to_numeric, errors="coerce").fillna(0.0)
 
 
 def _canonical_feature_name(file_name: str) -> str:
@@ -211,6 +239,7 @@ def load_feature_tables(
     Returns a dictionary mapping canonical feature names to aligned DataFrames.
     """
     feature_paths = _resolve_feature_paths(feature_files=feature_files)
+    weeks = list(weeks) if weeks is not None else None
     tables: dict[str, pd.DataFrame] = {}
     reference_index: pd.Index | None = None
     reference_columns: pd.Index | None = None
@@ -232,8 +261,7 @@ def load_feature_tables(
         else:
             if not df.index.equals(reference_index):
                 raise ValueError(f"Feature table weeks are not aligned: {path}")
-            if not df.columns.equals(reference_columns):
-                df = df.reindex(columns=reference_columns, fill_value=0.0)
+            df = _align_columns(df, reference_columns, str(path))
 
         tables[feature_name] = df
 
